@@ -40,6 +40,9 @@ final class Assistant: ObservableObject {
     private var lastSaid = ""
     private var lastSpokeAt = Date.distantPast
     private var turnTimeout: Task<Void, Never>?
+    /// The current turn was started with the button: if nothing is heard, say so instead of
+    /// going quiet (not for automatic listening, which would loop).
+    private var askedByButton = false
     /// Questions asked through Siri, waiting for their reply (Siri says it, not the app).
     private var siriWaiters: [String: CheckedContinuation<String?, Never>] = [:]
     private var photoWaiter: CheckedContinuation<Data?, Never>?
@@ -196,10 +199,12 @@ final class Assistant: ObservableObject {
             speaker.stop()
             toSpeak.removeAll()
             phase = .idle
+            askedByButton = true
             startListening()
         case .listening:
             if listener.isListening { listener.stop(deliver: true) } else { heard(partial) }
         default:
+            askedByButton = true
             startListening()
         }
     }
@@ -223,6 +228,7 @@ final class Assistant: ObservableObject {
                 partial = ""
                 try listener.start(locale: settings.language) { [weak self] text in self?.heard(text) }
                 phase = .listening
+                AudioSession.listeningBeep()
             } catch {
                 phase = .idle
                 banner = error.localizedDescription
@@ -235,10 +241,14 @@ final class Assistant: ObservableObject {
         if !text.isEmpty { glasses.wake() }
         partial = ""
         phase = .idle
+        let fromButton = askedByButton
+        askedByButton = false
         if let request = pendingPermission {
             answerPermission(from: text, request)
         } else if !text.isEmpty {
             Task { await ask(text) }
+        } else if toSpeak.isEmpty, fromButton {
+            say("Je n'ai rien entendu.")
         } else {
             speakQueued()
         }

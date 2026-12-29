@@ -99,6 +99,14 @@ enum AudioSession {
         chimePlayer?.play()
     }
 
+    /// Short note played in the current session, without switching it to playback: used once
+    /// the microphone is open, so the user knows they can talk (chime() would close the mic).
+    static func listeningBeep(_ hertz: Double = 880) {
+        chimePlayer = try? AVAudioPlayer(data: tone(hertz, seconds: 0.12, after: 0.1))
+        chimePlayer?.volume = 0.5
+        chimePlayer?.play()
+    }
+
     /// A 16-bit mono WAV of one note (0 Hz = silence).
     static func tone(_ hertz: Double, seconds: Double, after silence: Double = 0) -> Data {
         let rate = 22_050
