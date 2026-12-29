@@ -43,6 +43,9 @@ final class Assistant: ObservableObject {
     /// The current turn was started with the button: if nothing is heard, say so instead of
     /// going quiet (not for automatic listening, which would loop).
     private var askedByButton = false
+    /// Hands-free words heard so far in this turn, waiting for a real silence (see hold).
+    private var heldWords = ""
+    private var sendHeld: Task<Void, Never>?
     /// Questions asked through Siri, waiting for their reply (Siri says it, not the app).
     private var siriWaiters: [String: CheckedContinuation<String?, Never>] = [:]
     private var photoWaiter: CheckedContinuation<Data?, Never>?
@@ -124,14 +127,35 @@ final class Assistant: ObservableObject {
 
         if phase == .listening, !listener.isListening {
             guard finished else {
-                partial = text
+                // Talking again: do not send what was held yet.
+                sendHeld?.cancel()
+                partial = heldWords.isEmpty ? text : "\(heldWords) \(text)"
                 waitForTurn()
                 return
             }
             let words = WakeWord.question(in: text) ?? text
-            if words.isEmpty { waitForTurn() } else { heard(words) }
+            if words.isEmpty { waitForTurn() } else { hold(words) }
         } else if finished, phase == .idle || phase == .waiting, let question = WakeWord.question(in: text) {
-            if question.isEmpty { startListening() } else { heard(question) }
+            if question.isEmpty {
+                startListening()
+            } else {
+                phase = .listening
+                hold(question)
+            }
+        }
+    }
+
+    /// The glasses end a sentence at the slightest pause: keep the words and send them only
+    /// after a real silence, joined with whatever is said in between.
+    private func hold(_ words: String) {
+        heldWords = heldWords.isEmpty ? words : "\(heldWords) \(words)"
+        partial = heldWords
+        turnTimeout?.cancel()
+        sendHeld?.cancel()
+        sendHeld = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard let self, !Task.isCancelled, self.phase == .listening, !self.listener.isListening else { return }
+            self.heard(self.heldWords)
         }
     }
 
@@ -141,7 +165,7 @@ final class Assistant: ObservableObject {
         turnTimeout = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             guard let self, !Task.isCancelled, self.phase == .listening, !self.listener.isListening else { return }
-            self.heard("")
+            self.heard(self.heldWords)
         }
     }
 
@@ -238,6 +262,8 @@ final class Assistant: ObservableObject {
 
     private func heard(_ text: String) {
         turnTimeout?.cancel()
+        sendHeld?.cancel()
+        heldWords = ""
         if !text.isEmpty { glasses.wake() }
         partial = ""
         phase = .idle

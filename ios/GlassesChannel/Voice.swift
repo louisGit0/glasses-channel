@@ -174,7 +174,7 @@ final class SpeechListener {
         return speech && microphone
     }
 
-    func start(locale: String, endSilence: TimeInterval = 1.4, onFinish: @escaping (String) -> Void) throws {
+    func start(locale: String, endSilence: TimeInterval = 2.5, onFinish: @escaping (String) -> Void) throws {
         stop(deliver: false)
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: locale)), recognizer.isAvailable else {
             throw ListenError.unavailable
